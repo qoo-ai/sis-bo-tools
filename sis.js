@@ -20,7 +20,8 @@ var TOOLS=[
  {id:"member", name:"会員ランク特典（月初）", desc:"毎月月初に「一般クーポン4種」「誕生日クーポン5種」「メール3種」を送付する", where:'bo', grp:'release', on:true, path:'tools/member.js'},
  {id:"happybag", name:"配送日の指定（福袋・予約商品）", desc:"商品ごとに商品コードとお届け日を入れて反映。注文画面で選べる配送希望日がお届け日の中だけになる（購入グループは商品登録から自動）", where:'bo', grp:'release', on:true, path:'tools/happybag.js'},
  {id:"logo", name:"ロゴ切替", desc:"ロゴ画像と表示期間を入れて反映。期間中だけサイトロゴが変わり、終わると元に戻る", where:'bo', grp:'release', on:true, path:'tools/logo.js'},
- {id:"buyercoupon", name:"購入者クーポン", desc:"決めた商品を買った会員に、1つごとに決めた枚数のクーポンを配る（例：福袋のお年玉クーポン）", where:'bo', grp:'release', on:true, path:'tools/buyercoupon.js'}
+ {id:"buyercoupon", name:"購入者クーポン", desc:"決めた商品を買った会員に、1つごとに決めた枚数のクーポンを配る（例：福袋のお年玉クーポン）", where:'bo', grp:'release', on:true, path:'tools/buyercoupon.js'},
+ {id:"popup", name:"ポップアップ反映", desc:"ポップアップ依頼シートの「ポップアップ」タブをコピー → 店舗画面のポップアップ（画像・期間・出す人・頻度・遷移先・カウントダウン）。stg で押せば stg に反映", where:'bo', grp:'release', on:true, path:'tools/popup.js'}
 ];
 var D=document;
 function bar(msg,bg){var d=D.createElement('div');d.textContent=msg;d.style.cssText='position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:12px;background:'+(bg||'#344054')+';color:#fff;font:15px/1.5 sans-serif;text-align:center';D.body.appendChild(d);setTimeout(function(){d.remove();},8000);}
