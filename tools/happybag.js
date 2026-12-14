@@ -11,7 +11,7 @@
  */
 (function () {
   'use strict';
-  var VER = '配送日の指定 v3.0 (2026-12-14)';
+  var VER = '配送日の指定 v3.1 (2026-12-15)';
   var BO = location.pathname.split('/').slice(0, 2).join('/');
   var STG = /mercart-stg/.test(location.hostname);
   var C1 = STG ? '#2b8a3e' : '#d9480f', C2 = STG ? '#ebfbee' : '#fff4e6';
