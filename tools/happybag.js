@@ -163,7 +163,7 @@
     return q.slice(1);
   }
   var hit = function (code, c) { return code === c || code.indexOf(c + '-') === 0; };
-  function endMs(s) { var t = tms(s); return /\d:\d/.test(s) ? t : t + 864e5; } // 日付だけならその日の終わりまで
+  function endMs(s) { return tms(s); } // 書き出しで時刻が出ないのは 0:00（商品の編集画面の掲載終了「2026/12/14 00:00:00」が「2026/12/14」と出る）
   async function check() { // 入力の確認と、購入グループごとの設定値
     var bags = BAGS.filter(function (b) { return b.name || b.codes || b.from || b.to; });
     if (!bags.length) return { err: '商品を入れる' };
