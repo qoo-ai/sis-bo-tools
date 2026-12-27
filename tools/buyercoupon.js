@@ -7,11 +7,12 @@
  *  ・クーポンIDは「使える期間の開始年月（YYMM）-金額-n枚目」（例 2701-3000-1）。何度押しても二重にならない
  *  ・ゲスト購入（会員番号なし）は配れないので人数だけ出す
  *  ・お知らせメールは付与と別のボタン。付与しただけでは送られない。「（名前）_全員」グループを宛先に、件名と本文を入れた送信画面まで開く（送信は人が押す）
+ *  ・試しに配るときは「試しに配る会員番号」を入れる。注文は見ず、その会員だけに1つ買った分を配る（端末に保存しない＝次に開くと空に戻る）
  *  ・送信したかどうかは「（名前）_全員」グループの備考に残す（誰のPCで開いても同じ表示になる）
  */
 (function () {
   'use strict';
-  var VER = '購入者クーポン v1.2 (2026-12-25)';
+  var VER = '購入者クーポン v1.6 (2026-12-27)';
   var ALL = '_全員', TERM = '｜使える期間：', SENT = '｜お知らせメール送信：';
   var BO = location.pathname.split('/').slice(0, 2).join('/');
   var STG = /mercart-stg/.test(location.hostname);
@@ -19,6 +20,8 @@
   var KEY = 'sis_buyercoupon_v1';
   var CFG; try { CFG = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { CFG = null; }
   if (!CFG) CFG = { title: '', od1: '', od2: '', s: '', f: '', items: [{ code: '', amt: '', n: '' }] };
+  var ONLY = ''; // 試しに配る会員番号（保存しない。残ったまま本番の付与をすると購入者に届かないため）
+  function onlyList() { return ONLY.split(/[,、\s]+/).filter(function (v) { return v; }); }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(CFG)); } catch (e) {} }
 
   var old = document.getElementById('sisbc'); if (old) old.remove();
@@ -106,6 +109,13 @@
   }
 
   async function orders() {
+    var only = onlyList();
+    if (only.length) { // 試し：注文は読まず、指定した会員が各商品を1つずつ買ったものとして数える
+      if (only.some(function (m) { return !/^[0-9A-Za-z_-]+$/.test(m); })) throw new Error('試しに配る会員番号の形が違う');
+      var mm = {}, ln = [], cd = {}; CFG.items.forEach(function (x) { if (x.code) cd[x.code] = 1; });
+      only.forEach(function (m) { mm['T' + m] = m; Object.keys(cd).forEach(function (c) { ln.push({ no: 'T' + m, code: c, q: 1 }); }); });
+      return { mem: mm, can: {}, lines: ln, only: only };
+    }
     var a = CFG.od1.replace(/-/g, '/'), b = CFG.od2.replace(/-/g, '/');
     log('注文を読む ' + a + '〜' + b);
     var O = parseCSV(await post('sales/search.aspx', [['mode', 'VIEW_CSV'], ['order_dt1', a], ['order_dt2', b], ['max', '100000'], ['view.cancel_dt', '1'], ['view.customer', '1'], ['view.order_dt', '1']]));
@@ -185,6 +195,7 @@
     var inp = function (k, t, w, ph) { return '<input type="' + t + '" class="cf" data-k="' + k + '" value="' + esc(CFG[k]) + '" style="width:' + w + 'px"' + (ph ? ' placeholder="' + ph + '"' : '') + '>'; };
     var h = '<table><tr><td style="width:110px">名前</td><td>' + inp('title', 'text', 200, '例：2027福袋') + ' <span class="mu">クーポン名・グループ名に付く</span></td></tr>' +
       '<tr><td>対象の注文日</td><td>' + inp('od1', 'date', 140) + ' 〜 ' + inp('od2', 'date', 140) + '</td></tr>' +
+      '<tr><td>試しに配る会員番号</td><td><input type="text" class="on1" value="' + esc(ONLY) + '" style="width:200px" placeholder="空＝購入者全員に配る"> <span class="mu">入れるとその会員だけに、1つ買った分を配る</span></td></tr>' +
       '<tr><td>使える期間</td><td>' + inp('s', 'datetime-local', 190) + ' 〜 ' + inp('f', 'datetime-local', 190) + '</td></tr></table>' +
       '<h4>商品ごとのクーポン（1つ買うごと）</h4><table><tr><th>商品コード</th><th>1枚の金額</th><th>枚数</th><th></th></tr>';
     CFG.items.forEach(function (x, i) {
@@ -196,6 +207,7 @@
     h += '</table><div class="mu">金額が2種類ある商品は、同じ商品コードで2行にする</div><button class="add">＋ 行を足す</button>';
     $('.fm').innerHTML = h;
     var reset = function () { S.res = null; $('.go').disabled = true; $('.pv').innerHTML = ''; };
+    $('.on1').onchange = function () { ONLY = this.value.trim(); reset(); };
     [].slice.call(box.querySelectorAll('.cf')).forEach(function (e) { e.onchange = function () { CFG[e.dataset.k] = e.value.trim(); save(); reset(); }; });
     [].slice.call(box.querySelectorAll('.it')).forEach(function (e) { e.onchange = function () { CFG.items[+e.dataset.i][e.dataset.k] = e.value.trim(); save(); reset(); }; });
     [].slice.call(box.querySelectorAll('.fm .del')).forEach(function (e) { e.onclick = function () { CFG.items.splice(+e.dataset.i, 1); if (!CFG.items.length) CFG.items.push({ code: '', amt: '', n: '' }); save(); reset(); form(); }; });
@@ -203,7 +215,7 @@
   }
   function validate() {
     if (!CFG.title) throw new Error('名前を入れる');
-    if (!CFG.od1 || !CFG.od2) throw new Error('対象の注文日を入れる');
+    if (!onlyList().length && (!CFG.od1 || !CFG.od2)) throw new Error('対象の注文日を入れる');
     if (!dt(CFG.s) || !dt(CFG.f)) throw new Error('使える期間を入れる');
     if (dt(CFG.s) >= dt(CFG.f)) throw new Error('使える期間の終わりが始まりより前');
     var items = CFG.items.filter(function (x) { return x.code || x.amt || x.n; });
@@ -235,8 +247,10 @@
       }
     });
     if (groups.length) groups.push({ name: CFG.title + ALL, label: 'お知らせメールの宛先（全員）', members: Object.keys(buyers), ids: [] }); // 券ごとのグループに送ると、2種類もらう人に2通届くため
-    return { groups: groups, coupons: coupons, buyers: Object.keys(buyers).length, bags: bags, guest: guest, can: canN, multi: Object.keys(buyers).filter(function (m) { return buyers[m] > 1; }).length };
+    return { groups: groups, coupons: coupons, buyers: Object.keys(buyers).length, bags: bags, guest: guest, can: canN, multi: Object.keys(buyers).filter(function (m) { return buyers[m] > 1; }).length, only: od.only || null };
   }
+  function mine(name, title) { name = String(name || ''); return name.slice(0, title.length + 1) === title + ' ' && /^[\d,]+円クーポン（\d+枚目）$/.test(name.slice(title.length + 1)); }
+  var TRIAL = '試し（指定した会員だけ）';
   var S = { res: null, gex: {}, cex: {} };
   async function refresh() {
     S.gex = {}; (await groupList(CFG.title + '_')).forEach(function (g) { S.gex[g.name] = g.count; });
@@ -249,7 +263,7 @@
     return '<td class="wa">途中</td>';
   }
   function preview() {
-    var r = S.res, h = '<h4>購入者 ' + r.buyers + '人・' + r.bags + '個' + (r.multi ? '（2個以上 ' + r.multi + '人）' : '') + '</h4>' +
+    var r = S.res, h = r.only ? '<h4 class="wa">試し：会員番号 ' + esc(r.only.join('、')) + ' だけに配る（購入者には配らない）</h4>' : '<h4>購入者 ' + r.buyers + '人・' + r.bags + '個' + (r.multi ? '（2個以上 ' + r.multi + '人）' : '') + '</h4>' +
       (r.guest ? '<div class="wa">ゲスト購入 ' + r.guest + '個：会員でないため配れない</div>' : '') + (r.can ? '<div class="mu">キャンセル ' + r.can + '個は除く</div>' : '');
     h += '<table><tr><th>配るクーポン</th><th>人数</th><th>状態</th></tr>';
     r.groups.forEach(function (g) { h += '<tr><td>' + esc(g.label) + '</td><td>' + g.members.length + '人</td>' + gstate(g) + '</tr>'; });
@@ -263,9 +277,11 @@
     try {
       var items = validate(), od = await orders(), clash = [];
       await refresh();
-      for (var sf of ['', 'b', 'c', 'd', 'e']) { // 同じ金額・同じ開始月の別の企画とIDが重なるときは、b・c…を付けて分ける
+      var own = Object.keys(S.cex).filter(function (id) { return mine(S.cex[id].name, CFG.title); }).map(function (id) { return (id.match(/^\d{4}-\d+([a-e]?)-\d+$/) || [])[1]; }).filter(function (v) { return v != null; });
+      if (own.some(function (v) { return v !== own[0]; })) throw new Error('この名前のクーポンの番号がそろっていない。クーポンイベント管理で確認');
+      for (var sf of (own.length ? [own[0]] : ['', 'b', 'c', 'd', 'e'])) { // 同じ金額・同じ開始月の別の企画とIDが重なるときは、b・c…を付けて分ける
         S.res = build(od, items, sf);
-        clash = S.res.coupons.filter(function (c) { return S.cex[c.id] && S.cex[c.id].name.indexOf(CFG.title + ' ') !== 0; });
+        clash = S.res.coupons.filter(function (c) { return S.cex[c.id] && !mine(S.cex[c.id].name, CFG.title); });
         if (!clash.length) break;
       }
       if (clash.length) throw new Error('同じIDの別のクーポンがある（' + clash[0].id + '）。使える期間の開始月を確認');
@@ -280,7 +296,7 @@
       var bad = r.groups.filter(function (g) { return S.gex[g.name] != null && S.gex[g.name] !== 0 && S.gex[g.name] !== g.members.length; });
       if (bad.length) throw new Error('人数の違う同じ名前のグループがある：' + bad.map(function (g) { return g.name; }).join('、'));
       var miss = r.groups.filter(function (g) { return S.gex[g.name] == null; });
-      if (miss.length) await importCSV('tmpcustomergrp', ['会員グループ名', '備考'], miss.map(function (g) { return [g.name, 'SIS購入者クーポン ' + CFG.od1 + 'から' + CFG.od2 + 'の購入者' + TERM + CFG.s + '〜' + CFG.f]; }), async function () { await refresh(); return miss.every(function (g) { return S.gex[g.name] != null; }); });
+      if (miss.length) await importCSV('tmpcustomergrp', ['会員グループ名', '備考'], miss.map(function (g) { return [g.name, 'SIS購入者クーポン ' + (r.only ? TRIAL : CFG.od1 + 'から' + CFG.od2 + 'の購入者') + TERM + CFG.s + '〜' + CFG.f]; }), async function () { await refresh(); return miss.every(function (g) { return S.gex[g.name] != null; }); });
       await refresh();
       var empty = r.groups.filter(function (g) { return !S.gex[g.name]; });
       if (empty.length) { var rows = []; empty.forEach(function (g) { g.members.forEach(function (m) { rows.push([g.name, m]); }); }); await importCSV('tmpcustomergrpmember', ['会員グループ名', '会員番号'], rows, async function () { await refresh(); return empty.every(function (g) { return S.gex[g.name] === g.members.length; }); }); }
@@ -324,7 +340,7 @@
   }
   async function mailPick() {
     var g = M.list.filter(function (x) { return x.name === M.sel; })[0]; M.g = null; M.cps = [];
-    if (g) { var t = g.name.slice(0, -ALL.length), x = await gdetail(g); M.g = { g: g, title: t, rm: x.rm }; M.cps = (await allCoupons()).filter(function (c) { return c.name.indexOf(t + ' ') === 0; }); }
+    if (g) { var t = g.name.slice(0, -ALL.length), x = await gdetail(g); M.g = { g: g, title: t, rm: x.rm }; M.cps = (await allCoupons()).filter(function (c) { return mine(c.name, t); }); }
     mailForm();
   }
   async function allCoupons() {
@@ -342,12 +358,15 @@
       '<tr><td>本文</td><td><textarea class="mb" rows="12">' + esc(c.bd) + '</textarea><div class="mu">先頭に「○○ ○○ 様」、最後に署名が自動で付きます。{使える期間} は「' + esc(termText(x.rm) || '（記録なし。日付を直接書いてください）') + '」に置き換わります</div></td></tr>' +
       '<tr><td>テスト送信先</td><td><input class="mt" style="width:100%" value="' + esc(MC.to || DEF.to) + '"></td></tr></table>' +
       '<div class="mm"></div><button class="mo go"' + (sent || !M.cps.length ? ' disabled' : '') + '>送信画面を開く</button>' +
-      (sent ? '' : '<button class="un">配ったクーポンを取り消す</button>') +
-      '<div class="mu" style="margin-top:4px">送信画面では、テスト送信 → 届いたメールを確認 → 一括送信 の順に押してください</div>';
+      (sent && x.rm.indexOf(TRIAL) < 0 ? '' : '<button class="un">' + (x.rm.indexOf(TRIAL) < 0 ? '配ったクーポンを取り消す' : '試しのクーポンを取り消す') + '</button>') +
+      '<div class="mu" style="margin-top:4px">送信画面では、テスト送信する → 届いたメールを確認 → 本番送信する の順に押してください</div>';
     $('.ms').onchange = async function () { M.sel = this.value; await mailPick().catch(function (e) { $('.mm').innerHTML = '<div class="ng">' + esc(e.message) + '</div>'; }); };
     $('.mj').oninput = function () { cur().sj = this.value; msave(); }; $('.mb').oninput = function () { cur().bd = this.value; msave(); }; $('.mt').oninput = function () { MC.to = this.value; msave(); };
     $('.mo').onclick = mailOpen; if ($('.un')) $('.un').onclick = undo;
   }
+  // メルカートのメールは「〜」「−」などの一部の文字を受け付けない（2026-12-27 本番で確認）。使える同じ形の文字に直し、直せない文字は送信画面を開く前に知らせる
+  function okText(v) { return v.replace(/\u301c/g, '\uff5e').replace(/\u2212/g, '\uff0d').replace(/\u2014/g, '\u2015').replace(/\u2016/g, '\u2225').replace(/\u00a0/g, ' '); }
+  function badChars(v) { var o = []; for (var c of v) { if (o.indexOf(c) >= 0) continue; try { sjis(c); } catch (e) { o.push(c); } } return o; }
   function mmsg(t, c) { var e = $('.mm'); if (e) e.innerHTML = '<div class="' + (c || 'mu') + '">' + esc(t) + '</div>'; }
   function mark(d, el) { if (!el) return; el.style.outline = '3px solid #fd7e14'; el.style.outlineOffset = '2px'; try { el.scrollIntoView({ block: 'center' }); } catch (e) {} }
   async function mailOpen() {
@@ -356,6 +375,7 @@
     if (!sj || !bd.trim()) return mmsg('件名と本文を入れてください', 'ng');
     if (/\{使える期間\}/.test(sj + bd) && !tm) return mmsg('使える期間の記録がないグループです。{使える期間} を実際の日付に書き換えてください', 'ng');
     sj = sj.replace(/\{使える期間\}/g, tm); bd = bd.replace(/\{使える期間\}/g, tm);
+    sj = okText(sj); bd = okText(bd); var bad = badChars(sj + bd); if (bad.length) return mmsg('メールに使えない文字があります：' + bad.join(' ') + '　件名か本文から消してください', 'ng');
     var w = window.open('about:blank', '_blank'); if (!w) return mmsg('タブを開けません。アドレスバー右のポップアップ表示から「常に許可」にして、もう一度押してください', 'ng');
     $('.mo').disabled = true; if ($('.un')) $('.un').disabled = true;
     try {
@@ -389,14 +409,16 @@
     f.elements.body_text2.readOnly = false; set('body_text2', '\n' + bd + '\n');
     if (f.elements.subject_text.value !== sj || f.elements.body_text2.value.replace(/\r/g, '').trim() !== bd.trim()) throw new Error('件名か本文が入らない');
     if (n < g.count) { var e = d.createElement('div'); e.style.cssText = 'color:#e8590c;font-weight:bold'; e.textContent = 'メールアドレスのない' + (g.count - n) + '人には届きません'; f.insertBefore(e, f.firstChild); }
+    var bcc = ['mailbcc', 'mailbcc_mobile'].map(function (k) { return f.elements[k] ? String(f.elements[k].value || '').trim() : ''; }).filter(function (v) { return v; });
+    if (bcc.length) { var w2 = d.createElement('div'); w2.style.cssText = 'color:#c92a2a;font-weight:bold'; w2.textContent = 'Bccに ' + bcc.join('、') + ' が入っています。送らない相手なら消してください'; f.insertBefore(w2, f.firstChild); }
     mark(d, d.querySelector('[name=button]'));
   }
-  async function watch(w, g) { // テスト送信のあとの「一括送信」に枠を付け、押されて次の画面に進んだら備考に記録する
+  async function watch(w, g) { // テスト送信のあとの「本番送信する」に枠を付け、押されて次の画面に進んだら備考に記録する
     var saw = false;
     for (var k = 0; k < 3600; k++) { await sleep(1000);
       try { if (w.closed) break; var d = w.document; if (d.readyState !== 'complete' || !d.body) continue;
         var bs = [].slice.call(d.querySelectorAll('input[type=submit],input[type=button],button')).map(function (b) { return { b: b, t: (b.value || b.textContent || '').trim() }; });
-        var bulk = bs.filter(function (x) { return /一括|ユーザ.*送信/.test(x.t); })[0];
+        var bulk = bs.filter(function (x) { return /本番送信|一括送信|ユーザ.*送信/.test(x.t); })[0];
         if (bulk) { if (!bulk.b.style.outline) mark(d, bulk.b); saw = true; continue; }
         if (saw && /cust_maillist/.test(w.location.pathname) && !bs.some(function (x) { return /テスト送信|送信先を確定|メールリストで確定/.test(x.t); }) && !/エラー|失敗/.test(d.body.innerText)) {
           var t = new Date(Date.now() + 9 * 36e5), s = t.getUTCFullYear() + '/' + pad(t.getUTCMonth() + 1) + '/' + pad(t.getUTCDate()) + ' ' + pad(t.getUTCHours()) + ':' + pad(t.getUTCMinutes());
@@ -409,12 +431,12 @@
     var x = M.g, b = $('.un'); if (armed !== x.title) { armed = x.title; b.textContent = 'もう一度押すと「' + x.title + '」のクーポン' + M.cps.length + '種を消します'; b.style.cssText = 'background:#c92a2a;color:#fff'; return; }
     armed = ''; b.disabled = true; $('.mo').disabled = true; $('.go').disabled = true; $('.ld').disabled = true;
     try {
-      if (sentText((await gdetail(x.g)).rm)) throw new Error('お知らせメールを送信済みです');
+      var rm0 = (await gdetail(x.g)).rm; if (sentText(rm0) && rm0.indexOf(TRIAL) < 0) throw new Error('お知らせメールを送信済みです');
       var n = 0, k = 0; mmsg('取り消し中…');
       for (var c of M.cps) { var u = 'coupon/event_detail.aspx?mode=update&coupon_type=1&coupon_event=' + encodeURIComponent(c.id), d = await doc(u), f = d.forms[0], fd = fdOf(f);
-        if (new FormData(f).get('coupon_event') !== c.id || String(fd.get('name') || '').indexOf(x.title + ' ') !== 0) throw new Error('クーポン ' + c.id + ' の中身が違う');
+        if (new FormData(f).get('coupon_event') !== c.id || !mine(fd.get('name'), x.title)) throw new Error('クーポン ' + c.id + ' の中身が違う');
         fd.set('cmdDelete', f.querySelector('[name=cmdDelete]').value); await (await fetch(BO + '/' + u, { method: 'POST', body: fd, credentials: 'include' })).text(); n++; mmsg('取り消し中… クーポン ' + n + '/' + M.cps.length); }
-      var left = (await allCoupons()).filter(function (c) { return c.name.indexOf(x.title + ' ') === 0; }); if (left.length) throw new Error('消せないクーポンが残っている：' + left.map(function (c) { return c.id; }).join('、'));
+      var left = (await allCoupons()).filter(function (c) { return mine(c.name, x.title); }); if (left.length) throw new Error('消せないクーポンが残っている：' + left.map(function (c) { return c.id; }).join('、'));
       for (var g of (await groupList(x.title + '_')).filter(function (g) { return g.name.indexOf(x.title + '_') === 0 && /^(\d+円\d+(-\d+)?|全員)$/.test(g.name.slice(x.title.length + 1)); })) {
         var y = await gdetail(g), f2 = y.d.forms[0], fd2 = fdOf(f2); fd2.set('cmdDelete', f2.querySelector('[name=cmdDelete]').value); await (await fetch(BO + '/' + y.u, { method: 'POST', body: fd2, credentials: 'include' })).text(); k++; }
       S.res = null; $('.pv').innerHTML = ''; $('.msg').innerHTML = ''; await mailLoad(); $('.msg').innerHTML = '<div class="ok">「' + esc(x.title) + '」を取り消しました（クーポン' + n + '種・会員グループ' + k + '個）</div>';
